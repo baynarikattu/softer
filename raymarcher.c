@@ -22,26 +22,38 @@
     SOFTWARE.
 */
 
-/*
+/*  A REAL README
+
+    it's a software renderer written in C99.
+    it doesn't depend on anything.
+
+    you only need a C compiler to build it:
     ```terminal
-    cc -O3 -ffast-math -o raymarcher raymarcher.c -lm
+    $ cc -O2 -o raymarcher raymarcher.c -lm
     ```
+
+    you could either run it without arguments:
+    ```terminal
+    $ ./raymarcher
+    ```
+
+    or provide your own shader:
+    ```terminal
+    $ ./raymarcher myshader.so
+
+    it'll create an `output.ppm` file.
+    ```
+
 */
 
 /* TODO:
-   - add sdf for triangle
-   - add runtime model loader
-   - add GIF output
-   - add runtime shaders
-   - THREAD_COUNT = cpu core count at runtime
-   - add optional flag for output filename
-   - add optional flag for specifying width and height
-   - add optional flag for specifying rendering settings
-     (`MAX_ITER`, `MAX_DIST`, `MIN_DIST`, `EPSILON`, `SAMPLES_PER_RAY`, `MAX_REFLECTION`)
+    - Windows support (pthreads.h and dlfcn.h)
+    - add runtime model loader
+    - add video output support
 */
 
 /* BUG:
-    When compiling a shader like this with `clang-19`:
+    when compiling a shader like this with `clang-19`:
     ```c
     vec4 shader(vec2 fragCoord) {
         const float grayScale = fragCoord.x / iResolution.x;
@@ -61,7 +73,14 @@
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
-#include <threads.h>
+
+/* macOS doesn't support C11 threads.
+ * Windows doesn't support POSIX threads.
+ * while Linux supports both, it's not popular enough to drop support for other OSes.
+ *
+ * coding is torture :sob:
+ */
+#include <pthread.h>
 
 #define WIDTH 800
 #define HEIGHT 600
@@ -80,7 +99,7 @@
 #define UNREACHABLE(...) assert(!"unreachable")
 #define ARRAY_LEN(arr) (sizeof((arr))/sizeof((arr)[0]))
 
-/* Vectors */
+/* vectors */
 
 typedef struct {
     float x, y;
@@ -224,12 +243,13 @@ vec3 vec3_norm(vec3 v) {
     return vec3_divf(v, vec3_length(v));
 }
 
-/* Colors */
+/* colors */
 
 typedef struct {
     const uint8_t r, g, b;
 } cvec3;
 
+/* TODO: sort in bit order ({0,0,0}, {0,0,1}, {0,1,0}, ...) */
 const cvec3 RED     = { 1, 0, 0 };
 const cvec3 GREEN   = { 0, 1, 0 };
 const cvec3 BLUE    = { 0, 0, 1 };
@@ -247,30 +267,33 @@ cvec3 cvec3_from_int(uint32_t color) {
     };
 }
 
-/* Framebuffer */
+/* framebuffer */
 
-static uint8_t fb[WIDTH * HEIGHT * sizeof(cvec3)];
+typedef struct {
+    int width, height;
+    uint8_t *data;
+} Framebuffer;
 
-void fb_plot(uint8_t *fb, int x, int y, cvec3 color) {
-    ASSERT(fb);
+void fb_plot(Framebuffer fb, int x, int y, cvec3 color) {
+    ASSERT(fb.data);
 
-    size_t i = (x + y * WIDTH) * 3;
-    fb[i + 0] = color.r;
-    fb[i + 1] = color.g;
-    fb[i + 2] = color.b;
+    size_t i = (x + y * fb.width) * 3;
+    fb.data[i + 0] = color.r;
+    fb.data[i + 1] = color.g;
+    fb.data[i + 2] = color.b;
 }
 
-void fb_fill(uint8_t *fb, cvec3 color) {
-    ASSERT(fb);
+void fb_fill(Framebuffer fb, cvec3 color) {
+    ASSERT(fb.data);
 
-    for (int i = 0; i < WIDTH * HEIGHT; i++) {
-        fb[i * 3 + 0] = color.r;
-        fb[i * 3 + 1] = color.g;
-        fb[i * 3 + 2] = color.b;
+    for (int i = 0; i < fb.width * fb.height; i++) {
+        fb.data[i * 3 + 0] = color.r;
+        fb.data[i * 3 + 1] = color.g;
+        fb.data[i * 3 + 2] = color.b;
     }
 }
 
-/* General Graphics */
+/* gg (general graphics) */
 
 float clamp(float x, float min, float max) {
     return fmaxf(fminf(x, max), min);
@@ -293,6 +316,7 @@ vec3 reflect(vec3 i, vec3 n) {
     - optimize `randomOnSphere()`
 */
 vec3 randomOnSphere(void) {
+    /* the odds are in our favor */
     while (1) {
         vec3 v = {
             .x = (float)rand() / (float)RAND_MAX * 2.0 - 1.0,
@@ -311,7 +335,8 @@ vec3 randomOnHemisphere(vec3 n) {
     return p;
 }
 
-/* Ray Marching */
+/* ray marching */
+/* TODO: add sdf for triangle */
 
 cvec3 vec4_to_cvec3(vec4 v) {
     return (cvec3) {
@@ -357,7 +382,7 @@ Fetch map(vec3 p) {
         {0.41, 0.41, 0.41},
     };
 
-    /* Find the index of min. */
+    /* find the index of min. */
     size_t index = 0;
     for (size_t i = 0; i < ARRAY_LEN(dists); i++) {
         if (dists[i] < dists[index]) index = i;
@@ -463,7 +488,7 @@ vec3 trace(vec3 ro, vec3 rd, int depth) {
 
 typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord);
 
-vec4 standalone_shader(vec2 iResolution, vec2 fragCoord) {
+vec4 default_shader(vec2 iResolution, vec2 fragCoord) {
     const vec2 uv = vec2_divf(vec2_sub(vec2_mulf(fragCoord, 2.0), iResolution), iResolution.y);
     const vec3 ro = {0.0, 0.0, -3.0};
     const vec3 rd = vec3_norm((vec3) {uv.x, uv.y, 1.0});
@@ -474,52 +499,61 @@ vec4 standalone_shader(vec2 iResolution, vec2 fragCoord) {
     return (vec4) {col.x, col.y, col.z, 1.0};
 }
 
-/* Multithreading */
+/* multithreading */
+
+typedef struct {
+    int width, height;
+    const char *filename;
+} Config;
 
 typedef struct {
     int id;
+    int thread_count;
+    Framebuffer fb;
     Shader shader;
 } ThreadContext;
 
-int worker(void *arg) {
-    const vec2 iResolution = { WIDTH, HEIGHT };
-
+void *worker(void *arg) {
     const ThreadContext ctx = *(ThreadContext *)arg;
-    const Shader shader = ctx.shader;
+    const vec2 iResolution = { ctx.fb.width, ctx.fb.height };
 
-    for (int j = ctx.id; j < HEIGHT; j += THREAD_COUNT) {
-        for (int i = 0; i < WIDTH; i++) {
-            const vec2 fragCoord = { i, HEIGHT - j };
+    for (int j = ctx.id; j < ctx.fb.height; j += ctx.thread_count) {
+        for (int i = 0; i < ctx.fb.width; i++) {
+            const vec2 fragCoord = { i, ctx.fb.height - j };
 
-            const vec4 shaderOut = shader(iResolution, fragCoord);
+            const vec4 shaderOut = ctx.shader(iResolution, fragCoord);
             const cvec3 color = vec4_to_cvec3(shaderOut);
 
-            fb_plot(fb, i, j, color);
+            fb_plot(ctx.fb, i, j, color);
         }
     }
 
-    return 0;
+    return NULL;
 }
 
-void run_workers(Shader shader) {
-    thrd_t threads[THREAD_COUNT];
+void run_workers(Framebuffer fb, Shader shader) {
+    pthread_t threads[THREAD_COUNT];
     ThreadContext ctxs[THREAD_COUNT];
 
-    /* Run workers */
+    fprintf(stderr, "the renderer is using %d threads.\n", THREAD_COUNT);
+
+    /* run workers */
     for (int i = 0; i < THREAD_COUNT; i++) {
         ThreadContext *ctx = &ctxs[i];
         ctx->id = i;
         ctx->shader = shader;
-        thrd_create(&threads[i], worker, ctx);
+        ctx->thread_count = THREAD_COUNT;
+        ctx->fb = fb;
+        pthread_create(&threads[i], NULL, worker, ctx);
     }
 
-    /* Wait for workers */
+    /* wait for workers */
     for (int i = 0; i < THREAD_COUNT; i++) {
-        thrd_join(threads[i], NULL);
+        pthread_join(threads[i], NULL);
     }
 }
 
-/* PPM (Portable Pixmap) */
+/* PPM (portable pixmap) */
 
 void write_ppm(const char *filename, int width, int height, uint8_t *data) {
     ASSERT(filename && data);
@@ -530,16 +564,19 @@ void write_ppm(const char *filename, int width, int height, uint8_t *data) {
     fprintf(f, "P6 %d %d 255\n", width, height);
     fwrite(data, sizeof(cvec3), width*height, f);
     fclose(f);
+
+    fprintf(stderr, "wrote %s\n", filename);
 }
 
 void usage(const char *progname) {
-    fprintf(stderr, "Usage: %s [FILE]\nWhere [FILE] is a dynamic/shared library.\n", progname);
+    fprintf(stderr, "usage: %s [FILE]\nwhere [FILE] is a dynamic/shared library.\n", progname);
 }
 
 bool load_shader(const char *filename, Shader *out) {
+    /* TODO: close handle later */
     FILE *handle = fopen(filename, "rb");
     if (!handle) {
-        fprintf(stderr, "Failed to open %s: %s\n", filename, strerror(errno));
+        fprintf(stderr, "failed to open %s: %s\n", filename, strerror(errno));
         return false;
     }
 
@@ -547,40 +584,51 @@ bool load_shader(const char *filename, Shader *out) {
     *(void **)out = dlsym(handle, "shader");
     const char *error = dlerror();
     if (error) {
-        fprintf(stderr, "Failed to load symbol `shader` from `%s`: %s\n", filename, error);
+        fprintf(stderr, "failed to load symbol `shader` from `%s`: %s\n", filename, error);
         return false;
     }
 
     return true;
 }
 
+/* TODO:
+    - add an optional flag for output filename
+    - add an optional flags to set width and height
+    - add an optional flags to set rendering settings
+      (`MAX_ITER`, `MAX_DIST`, `MIN_DIST`, `EPSILON`, `SAMPLES_PER_RAY`, `MAX_REFLECTION`)
+*/
 int main(int argc, char **argv) {
-    const char *progname = argv[0];
-    (void)progname;
-    (void)argc;
+    Config c = {
+        .width = WIDTH,
+        .height = HEIGHT,
+        .filename = "output.ppm"
+    };
 
-    /* Fill fb with MAGENTA so multithreading buffer splitting errors become obvious. */
+    const char *progname = argv[0];
+
+    Framebuffer fb = {
+        .width = c.width,
+        .height = c.height,
+        .data = malloc(c.width * c.height * sizeof(cvec3)),
+    };
+
+    /* fill the framebuffer with MAGENTA so multithreading
+     * buffer splitting errors become obvious. */
     fb_fill(fb, MAGENTA);
 
-    /* Get the shader */
-    Shader s;
-#ifdef RUNTIME_SHADER
+    Shader shader;
     if (argc != 2) {
         usage(progname);
-        return 1;
+        fprintf(stderr, "no shader is provided. using the default one.\n");
+        shader = default_shader;
+    } else {
+        const char *filename = argv[1];
+        if (!load_shader(filename, &shader)) return 1;
     }
 
-    const char *filename = argv[1];
-    if (!load_shader(filename, &s)) return 1;
-#else
-    s = standalone_shader;
-#endif // RUNTIME_SHADER
+    run_workers(fb, shader);
 
-    /* Run rendering on multiple cores */
-    run_workers(s);
-
-    /* Write the image to a file */
-    write_ppm("output.ppm", WIDTH, HEIGHT, fb);
+    write_ppm(c.filename, fb.width, fb.height, fb.data);
 
     return 0;
 }

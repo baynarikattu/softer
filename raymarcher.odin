@@ -23,6 +23,14 @@
 */
 
 /*
+	:WARNING: WORK IN PROGRESS :WARNING:
+    :WARNING: WORK IN PROGRESS :WARNING:
+    :WARNING: WORK IN PROGRESS :WARNING:
+    :WARNING: WORK IN PROGRESS :WARNING:
+    :WARNING: WORK IN PROGRESS :WARNING:
+*/
+
+/*
     ```terminal
 	odin build . -out:raymarcher_odin -o:speed
     ```
@@ -283,7 +291,7 @@ worker :: proc(data: rawptr) {
 
 run_workers :: proc(worker: proc(_: rawptr)) {
 	num_cores := min(os.get_processor_core_count(), HEIGHT)
-	fmt.println("The renderer is using", num_cores, "cores")
+	fmt.println("The renderer is using", num_cores, "threads.")
 
 	threads := make([dynamic]^thread.Thread, 0, num_cores)
 	defer delete(threads)
@@ -324,13 +332,11 @@ write_ppm :: proc(filename: string, width: int, height: int, data: []u8) {
 }
 
 main :: proc() {
-	// Fill fb with MAGENTA so multithreading buffer splitting errors become obvious.
+	// Fill the framebuffer with MAGENTA so multithreading buffer splitting errors become obvious.
 	fb_fill(fb[:], MAGENTA)
 
-	// Run rendering on multiple cores
 	run_workers(worker)
 
-	// Write the image to a file
 	write_ppm("output.ppm", WIDTH, HEIGHT, slice.to_bytes(fb[:]))
 }
 

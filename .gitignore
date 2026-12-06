@@ -1,5 +1,5 @@
 .cache/
 compile_commands.json
-raymarcher_c
+raymarcher
 raymarcher_odin
 output.ppm
