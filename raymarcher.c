@@ -22,7 +22,7 @@
     SOFTWARE.
 */
 
-/*  A REAL README
+/*  THE REAL README
 
     it's a software renderer written in C99.
     it doesn't depend on anything.
@@ -58,18 +58,6 @@
     - add video output support
 */
 
-/* BUG:
-    when compiling a shader like this with `clang-19`:
-    ```c
-    vec4 shader(vec2 fragCoord) {
-        const float grayScale = fragCoord.x / iResolution.x;
-        return (vec4) {grayScale, grayScale, grayScale, 0};
-    }
-    ```
-    the gradient produced with `-O0` or `-O1` flag is correct - from black `vec3(0.0)` to `white vec3(1.0)`,
-    but with `-O2` or `-O3` flag it is incorrect - from black `vec3(0.0)` to gray `vec3(0.5)`.
-*/
-
 #include <assert.h>
 #include <dlfcn.h>
 #include <errno.h>
@@ -89,6 +77,10 @@
  */
 #include <pthread.h>
 
+#define ASSERT(...) assert(__VA_ARGS__)
+#define UNREACHABLE(...) assert(!"unreachable")
+#define ARRAY_LEN(arr) (sizeof((arr))/sizeof((arr)[0]))
+
 #define WIDTH 800
 #define HEIGHT 600
 
@@ -100,11 +92,6 @@
 #define MAX_REFLECTION 2
 
 #define THREAD_COUNT 4
-
-
-#define ASSERT(...) assert(__VA_ARGS__)
-#define UNREACHABLE(...) assert(!"unreachable")
-#define ARRAY_LEN(arr) (sizeof((arr))/sizeof((arr)[0]))
 
 /* vectors */
 
@@ -581,7 +568,9 @@ void write_ppm(const char *filename, int width, int height, uint8_t *data) {
 }
 
 void usage(const char *progname) {
-    fprintf(stderr, "usage: %s [FILE]\nwhere [FILE] is a dynamic/shared library.\n", progname);
+    fprintf(stderr, "usage: %s [FILE]\n", progname);
+    fprintf(stderr, "       where [FILE] is a dynamic/shared library.\n");
+    fprintf(stderr, "       e.g. %s ./shaders/board.so\n", progname);
 }
 
 bool load_shader(const char *filename, ShaderHandler *out) {
@@ -633,8 +622,8 @@ int main(int argc, char **argv) {
     ShaderHandler sh;
     if (argc != 2) {
         usage(progname);
-        fprintf(stderr, "[info] no shader is provided. using the default one.\n");
         sh.ptr = default_shader;
+        fprintf(stderr, "[info] no shader is provided. using the default one.\n");
     } else {
         const char *filename = argv[1];
         if (!load_shader(filename, &sh)) return 1;
