@@ -40,8 +40,8 @@
 
     or provide an external shader:
     ```console
-    $ cc -O2 -o shaders/board.so shaders/board.c
-    $ ./raymarcher shaders/board.so
+    $ cc -O2 -o shaders/01_board.so shaders/01_board.c
+    $ ./raymarcher shaders/01_board.so
     ```
 
     it'll create an `output.ppm` file.
