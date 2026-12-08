@@ -1,7 +1,6 @@
 #!/bin/sh
 
-# WARN: **YOU DON'T HAVE TO USE THIS SCRIPT TO JUST COMPILE `raymarcher.c`**
-#       it exists only to simplify building example shaders and rendering images.
+set -xe
 
 cc -O2 -shared -o ./examples/00_empty.so  ./examples/00_empty.c
 cc -O2 -shared -o ./examples/01_board.so  ./examples/01_board.c
@@ -10,7 +9,10 @@ cc -O2 -shared -o ./examples/11_circle.so ./examples/11_circle.c
 
 cc -O2 -o ./raymarcher ./raymarcher.c
 
-# TODO: check if `convert` command exists.
+# TODO: check if `convert` command is available.
+./raymarcher
+convert ./output.ppm ./assets/balls.png
+
 ./raymarcher ./examples/00_empty.so
 convert ./output.ppm ./assets/empty.png
 

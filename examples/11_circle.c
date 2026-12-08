@@ -13,6 +13,7 @@ vec4 shader(vec2 iResolution, vec2 fragCoord) {
     /* multiply `x` by aspect so the scale of both coordinates is same */
     x *= iResolution.x / iResolution.y;
 
+    /* tip: sqrtf is slow-ish. you could do it better */
     float dist = sqrtf(x * x + y * y);
 
     if (dist > 0.5) {

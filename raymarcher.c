@@ -73,12 +73,13 @@
 #include <assert.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <math.h>
 #include <string.h>
+#include <time.h>
 
 /* macOS doesn't support C11 threads.
  * Windows doesn't support POSIX threads.
@@ -255,7 +256,7 @@ typedef struct {
     const uint8_t r, g, b;
 } cvec3;
 
-/* TODO: sort in bit order ({0,0,0}, {0,0,1}, {0,1,0}, ...) */
+/* TONOTDO: sort in bit order ({0,0,0}, {0,0,1}, {0,1,0}, ...) */
 const cvec3 RED     = { 1, 0, 0 };
 const cvec3 GREEN   = { 0, 1, 0 };
 const cvec3 BLUE    = { 0, 0, 1 };
@@ -546,7 +547,7 @@ void run_workers(Framebuffer fb, Shader shader) {
     pthread_t threads[THREAD_COUNT];
     ThreadContext ctxs[THREAD_COUNT];
 
-    fprintf(stderr, "the renderer is using %d threads.\n", THREAD_COUNT);
+    fprintf(stderr, "[info] the renderer is using %d threads.\n", THREAD_COUNT);
 
     /* run workers */
     for (int i = 0; i < THREAD_COUNT; i++) {
@@ -576,7 +577,7 @@ void write_ppm(const char *filename, int width, int height, uint8_t *data) {
     fwrite(data, sizeof(cvec3), width*height, f);
     fclose(f);
 
-    fprintf(stderr, "wrote %s\n", filename);
+    fprintf(stderr, "[info] wrote %s\n", filename);
 }
 
 void usage(const char *progname) {
@@ -586,14 +587,14 @@ void usage(const char *progname) {
 bool load_shader(const char *filename, ShaderHandler *out) {
     out->handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
     if (!out->handle) {
-        fprintf(stderr, "failed to open %s: %s\n", filename, dlerror());
+        fprintf(stderr, "[error] failed to open %s: %s\n", filename, dlerror());
         return false;
     }
 
     out->ptr = dlsym(out->handle, "shader");
     const char *error = dlerror();
     if (error) {
-        fprintf(stderr, "failed to load symbol `shader` from `%s`: %s\n", filename, error);
+        fprintf(stderr, "[error] failed to load symbol `shader` from `%s`: %s\n", filename, error);
         return false;
     }
 
@@ -632,15 +633,24 @@ int main(int argc, char **argv) {
     ShaderHandler sh;
     if (argc != 2) {
         usage(progname);
-        fprintf(stderr, "no shader is provided. using the default one.\n");
+        fprintf(stderr, "[info] no shader is provided. using the default one.\n");
         sh.ptr = default_shader;
     } else {
         const char *filename = argv[1];
         if (!load_shader(filename, &sh)) return 1;
+        fprintf(stderr, "[info] using %s as a shader.\n", filename);
     }
 
-    /* TODO: measure execution time */
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    clock_t raw_start = clock();
     run_workers(fb, sh.ptr);
+    clock_t raw_end = clock();
+    clock_gettime(CLOCK_MONOTONIC, &end);
+    double elapsed = (end.tv_sec  - start.tv_sec) +
+                     (end.tv_nsec - start.tv_nsec) / 1e9;
+    fprintf(stderr, "[debug] it took %.6lf seconds to render the image.\n", elapsed);
+    fprintf(stderr, "[debug] and %lu units of cpu time\n", raw_end - raw_start);
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
 
