@@ -2,4 +2,7 @@
 compile_commands.json
 raymarcher
 raymarcher_odin
-output.ppm
+
+*.ppm
+*.png
+*.so

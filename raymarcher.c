@@ -28,22 +28,28 @@
     it doesn't depend on anything.
 
     you only need a C compiler to build it:
-    ```terminal
+    ```console
     $ cc -O2 -o raymarcher raymarcher.c -lm
     ```
 
-    you could either run it without arguments:
-    ```terminal
+    you can either run it without arguments
+    and it would use the embedded shader:
+    ```console
     $ ./raymarcher
     ```
 
-    or provide your own shader:
-    ```terminal
-    $ ./raymarcher myshader.so
-
-    it'll create an `output.ppm` file.
+    or provide an external shader:
+    ```console
+    $ cc -O2 -o shaders/board.so shaders/board.c
+    $ ./raymarcher shaders/board.so
     ```
 
+    it'll create an `output.ppm` file.
+    even though PPM is simple and portable,
+    sometimes you need a PNG.
+    ```console
+    $ convert output.ppm output.png
+    ```
 */
 
 /* TODO:
@@ -574,14 +580,13 @@ void usage(const char *progname) {
 
 bool load_shader(const char *filename, Shader *out) {
     /* TODO: close handle later */
-    FILE *handle = fopen(filename, "rb");
+    void *handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
     if (!handle) {
-        fprintf(stderr, "failed to open %s: %s\n", filename, strerror(errno));
+        fprintf(stderr, "failed to open %s: %s\n", filename, dlerror());
         return false;
     }
 
-    dlerror();
-    *(void **)out = dlsym(handle, "shader");
+    *out = (Shader)dlsym(handle, "shader");
     const char *error = dlerror();
     if (error) {
         fprintf(stderr, "failed to load symbol `shader` from `%s`: %s\n", filename, error);
