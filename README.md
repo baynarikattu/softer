@@ -7,7 +7,3 @@ you should check it out.
 a pair of big shiny balls to bring your attention and make you read `raymarcher.c`.
 
 ![Balls](./examples/balls.png)
-
-## other implementations
-almost forgot to tell...
-there's `raymarcher.odin`, but it's WIP.
