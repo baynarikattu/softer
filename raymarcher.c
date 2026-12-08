@@ -494,6 +494,11 @@ vec3 trace(vec3 ro, vec3 rd, int depth) {
 
 typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord);
 
+typedef struct {
+    void *handle;
+    Shader ptr;
+} ShaderHandler;
+
 vec4 default_shader(vec2 iResolution, vec2 fragCoord) {
     const vec2 uv = vec2_divf(vec2_sub(vec2_mulf(fragCoord, 2.0), iResolution), iResolution.y);
     const vec3 ro = {0.0, 0.0, -3.0};
@@ -578,15 +583,14 @@ void usage(const char *progname) {
     fprintf(stderr, "usage: %s [FILE]\nwhere [FILE] is a dynamic/shared library.\n", progname);
 }
 
-bool load_shader(const char *filename, Shader *out) {
-    /* TODO: close handle later */
-    void *handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
-    if (!handle) {
+bool load_shader(const char *filename, ShaderHandler *out) {
+    out->handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
+    if (!out->handle) {
         fprintf(stderr, "failed to open %s: %s\n", filename, dlerror());
         return false;
     }
 
-    *out = (Shader)dlsym(handle, "shader");
+    out->ptr = dlsym(out->handle, "shader");
     const char *error = dlerror();
     if (error) {
         fprintf(stderr, "failed to load symbol `shader` from `%s`: %s\n", filename, error);
@@ -594,6 +598,10 @@ bool load_shader(const char *filename, Shader *out) {
     }
 
     return true;
+}
+
+void unload_shader(ShaderHandler sh) {
+    dlclose(sh.handle);
 }
 
 /* TODO:
@@ -621,20 +629,22 @@ int main(int argc, char **argv) {
      * buffer splitting errors become obvious. */
     fb_fill(fb, MAGENTA);
 
-    Shader shader;
+    ShaderHandler sh;
     if (argc != 2) {
         usage(progname);
         fprintf(stderr, "no shader is provided. using the default one.\n");
-        shader = default_shader;
+        sh.ptr = default_shader;
     } else {
         const char *filename = argv[1];
-        if (!load_shader(filename, &shader)) return 1;
+        if (!load_shader(filename, &sh)) return 1;
     }
 
     /* TODO: measure execution time */
-    run_workers(fb, shader);
+    run_workers(fb, sh.ptr);
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
 
+    unload_shader(sh);
+    free(fb.data);
     return 0;
 }
