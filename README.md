@@ -6,4 +6,4 @@ you should check it out.
 ## examples
 a pair of big shiny balls to bring your attention and make you read `raymarcher.c`.
 
-![Balls](./examples/balls.png)
+![Balls](./assets/balls.png)

@@ -631,6 +631,7 @@ int main(int argc, char **argv) {
         if (!load_shader(filename, &shader)) return 1;
     }
 
+    /* TODO: measure execution time */
     run_workers(fb, shader);
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
