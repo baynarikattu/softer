@@ -9,8 +9,8 @@ $ cc -O2 -o softer softer.c -lm
 
 you should pass the shader as an argument:
 ```console
-$ cc -O2 -o shaders/01_board.so shaders/01_board.c
-$ ./softer shaders/01_board.so
+$ cc -O2 -o examples/01_board.so examples/01_board.c
+$ ./softer examples/01_board.so
 ```
 
 it'll create an `output.ppm` file.
