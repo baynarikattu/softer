@@ -29,19 +29,19 @@
 
     you only need a C compiler to build it:
     ```console
-    $ cc -O2 -o raymarcher raymarcher.c -lm
+    $ cc -O2 -o softer softer.c -lm
     ```
 
     you can either run it without arguments
     and it would use the embedded shader:
     ```console
-    $ ./raymarcher
+    $ ./softer
     ```
 
     or provide an external shader:
     ```console
     $ cc -O2 -o shaders/01_board.so shaders/01_board.c
-    $ ./raymarcher shaders/01_board.so
+    $ ./softer shaders/01_board.so
     ```
 
     it'll create an `output.ppm` file.

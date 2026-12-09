@@ -7,22 +7,22 @@ cc -O2 -shared -o ./examples/01_board.so  ./examples/01_board.c
 cc -O2 -shared -o ./examples/10_uv.so     ./examples/10_uv.c
 cc -O2 -shared -o ./examples/11_circle.so ./examples/11_circle.c
 
-cc -O2 -o ./raymarcher ./raymarcher.c
+cc -O2 -o ./softer ./softer.c
 
 # TODO: check if `convert` command is available.
-./raymarcher
+./softer
 convert ./output.ppm ./assets/balls.png
 
-./raymarcher ./examples/00_empty.so
+./softer ./examples/00_empty.so
 convert ./output.ppm ./assets/empty.png
 
-./raymarcher ./examples/01_board.so
+./softer ./examples/01_board.so
 convert ./output.ppm ./assets/board.png
 
-./raymarcher ./examples/10_uv.so
+./softer ./examples/10_uv.so
 convert ./output.ppm ./assets/uv.png
 
-./raymarcher ./examples/11_circle.so
+./softer ./examples/11_circle.so
 convert ./output.ppm ./assets/circle.png
 
 rm output.ppm
