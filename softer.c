@@ -14,18 +14,24 @@
 
 #if defined(unix) || defined(__unix__) || defined(__unix) || (defined(__APPLE__) && defined(__MACH__))
 #include <unistd.h>
-#define REALTIME_SUPPORT (_POSIX_VERSION >= 199309L)
-#define THREAD_SUPPORT   (_POSIX_VERSION >= 199506L)
-#endif
+#if _POSIX_VERSION >= 199309L
+#define REALTIME_SUPPORT
+#endif /* _POSIX_VERSION */
+#if _POSIX_VERSION >= 199506L
+#define THREAD_SUPPORT
+#endif /* _POSIX_VERSION */
+#endif /* UNIX */
 
-#if THREAD_SUPPORT
+#if defined(THREAD_SUPPORT)
 #include <pthread.h>
 #endif
 
+#define MAX_WORKER_COUNT 32
+
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 600
-
-#define THREAD_COUNT 4
+#define DEFAULT_OUTPUT_FILENAME "output.ppm"
+#define DEFAULT_WORKER_COUNT 4
 
 typedef struct { float x, y; } vec2;
 typedef struct { float x, y, z, w; } vec4;
@@ -54,6 +60,7 @@ typedef struct {
 typedef struct {
     int width, height;
     const char *filename;
+    int worker_count;
 } Config;
 
 static float clamp(float x, float min, float max) {
@@ -105,9 +112,8 @@ static void *worker(void *arg) {
     return NULL;
 }
 
-#if !THREAD_SUPPORT
-static void render(Framebuffer fb, Shader shader) {
-    fprintf(stderr, "[info] the renderer is using only 1 thread.\n");
+static void render_fallback(Framebuffer fb, Shader shader) {
+    fprintf(stderr, "[info] the renderer is using only 1 worker.\n");
     ThreadContext ctx = {
         .id = 0,
         .shader = shader,
@@ -117,29 +123,34 @@ static void render(Framebuffer fb, Shader shader) {
 
     worker(&ctx);
 }
-#else
-static void render(Framebuffer fb, Shader shader) {
-    pthread_t threads[THREAD_COUNT];
-    ThreadContext ctxs[THREAD_COUNT];
 
-    fprintf(stderr, "[info] the renderer is using %d threads.\n", THREAD_COUNT);
+static void render(Framebuffer fb, Shader shader, int worker_count) {
+#if !defined(THREAD_SUPPORT)
+    render_fallback(fb, shader);
+#else
+    pthread_t threads[MAX_WORKER_COUNT];
+    ThreadContext ctxs[MAX_WORKER_COUNT];
+
+    assert(worker_count <= MAX_WORKER_COUNT);
+
+    fprintf(stderr, "[info] the renderer is using %d workers.\n", worker_count);
 
     /* run multiple worker threads */
-    for (int i = 0; i < THREAD_COUNT; i++) {
+    for (int i = 0; i < worker_count; i++) {
         ThreadContext *ctx = &ctxs[i];
         ctx->id = i;
         ctx->shader = shader;
-        ctx->thread_count = THREAD_COUNT;
+        ctx->thread_count = worker_count;
         ctx->fb = fb;
-        pthread_create(&threads[i], NULL, worker, ctx);
+        assert(pthread_create(&threads[i], NULL, worker, ctx) == 0);
     }
 
     /* wait for all workers to finish */
-    for (int i = 0; i < THREAD_COUNT; i++) {
-        pthread_join(threads[i], NULL);
+    for (int i = 0; i < worker_count; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
     }
-}
 #endif
+}
 
 static void write_ppm(const char *filename, int width, int height, const uint8_t *data) {
     if (!filename) {
@@ -204,10 +215,25 @@ int main(int argc, char **argv) {
     Config c = {
         .width = DEFAULT_WIDTH,
         .height = DEFAULT_HEIGHT,
-        .filename = "output.ppm"
+        .filename = DEFAULT_OUTPUT_FILENAME,
+        .worker_count = DEFAULT_WORKER_COUNT,
     };
 
     const char *progname = argv[0];
+
+    ShaderHandler sh;
+    if (argc != 2) {
+        usage(progname);
+        return 1;
+    }
+
+    const char *filename = argv[1];
+    if (!load_shader(filename, &sh)) return 1;
+    fprintf(stderr, "[info] using %s as a shader.\n", filename);
+
+    int cores_count = sysconf(_SC_NPROCESSORS_ONLN);
+    fprintf(stderr, "[info] %d logical cores are available.\n", cores_count);
+    c.worker_count = cores_count;
 
     Framebuffer fb = {
         .width = c.width,
@@ -220,29 +246,19 @@ int main(int argc, char **argv) {
     const cvec3 MAGENTA = {1, 0, 1};
     fb_fill(fb, MAGENTA);
 
-    ShaderHandler sh;
-    if (argc != 2) {
-        usage(progname);
-        return 1;
-    }
-
-    const char *filename = argv[1];
-    if (!load_shader(filename, &sh)) return 1;
-    fprintf(stderr, "[info] using %s as a shader.\n", filename);
-
-#if REALTIME_SUPPORT
+#if !defined(REALTIME_SUPPORT) && !defined(DEBUG)
+    render(fb, sh.ptr, c.worker_count);
+#else
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
     clock_t raw_start = clock();
-    render(fb, sh.ptr);
+    render(fb, sh.ptr, c.worker_count);
     clock_t raw_end = clock();
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec  - start.tv_sec) +
                      (end.tv_nsec - start.tv_nsec) / 1e9;
     fprintf(stderr, "[debug] it took %.6lf seconds to render the image.\n", elapsed);
     fprintf(stderr, "[debug] and %lu units of cpu time\n", raw_end - raw_start);
-#else
-    render(fb, sh.ptr);
 #endif
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
@@ -253,7 +269,6 @@ int main(int argc, char **argv) {
 }
 
 /* TODO:
-    - Windows support (runtime dynlibs, threads and precise time)
     - add runtime model loader
     - add video output support
 */

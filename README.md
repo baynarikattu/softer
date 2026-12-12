@@ -1,7 +1,8 @@
 # softer
 softer a *soft*ware render*er* written in C99.
 it doesn't depend on anything.
-currently it supports macOS, Linux, and potentially other *nix systems, though we'd like to have support for Windows in the future.
+currently it supports macOS, Linux, and potentially other *nix systems. Windows is unsupported.
+btw, PRs are welcome.
 
 ## building
 since softer is a simple piece of software, there is no need for make, cmake, etc.
