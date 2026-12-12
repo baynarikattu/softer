@@ -206,7 +206,7 @@ static void write_ppm(const char *filename, int width, int height, const uint8_t
     }
 
     fprintf(f, "P6 %d %d 255\n", width, height);
-    fwrite(data, sizeof(cvec3), width*height, f);
+    fwrite(data, sizeof(cvec3), width * height, f);
     fclose(f);
 
     fprintf(stderr, "[info] wrote %s\n", filename);

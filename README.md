@@ -1,6 +1,6 @@
 # softer
 softer a *soft*ware render*er* written in C99.
-it doesn't depend on anything.
+it doesn't depend on anything (excluding `tools/`).
 currently it supports macOS, Linux, and potentially other *nix systems. Windows is unsupported.
 btw, PRs are welcome.
 
@@ -22,9 +22,9 @@ do note that PPM doesn't support compression, and therefore `.ppm` files are hug
 
 even though PPM is simple and portable, sometimes you need a PNG.
 ```console
-$ convert output.ppm output.png
+$ cc -O2 -o ./tools/ppm2png ./tools/ppm2png.c
+$ ./tools/ppm2png output.ppm output.png
 ```
-note: `convert` is a member of the ImageMagick suite of tools.
 
 ## examples
 a pair of big shiny balls to bring your attention to this project.

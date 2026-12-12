@@ -222,3 +222,4 @@ vec4 shader(vec2 iResolution, vec2 fragCoord, float time) {
 }
 
 /* TODO: add sdf for triangle */
+/* TODO: make it deterministic (don't use standard rand() function) */
