@@ -13,13 +13,13 @@
 #include <time.h>
 
 #if defined(unix) || defined(__unix__) || defined(__unix) || (defined(__APPLE__) && defined(__MACH__))
-#include <unistd.h>
-#if _POSIX_VERSION >= 199309L
-#define REALTIME_SUPPORT
-#endif /* _POSIX_VERSION */
-#if _POSIX_VERSION >= 199506L
-#define THREAD_SUPPORT
-#endif /* _POSIX_VERSION */
+#  include <unistd.h>
+#  if _POSIX_VERSION >= 199309L
+#    define REALTIME_SUPPORT
+#  endif /* _POSIX_VERSION */
+#  if _POSIX_VERSION >= 199506L
+#    define THREAD_SUPPORT
+#  endif /* _POSIX_VERSION */
 #endif /* UNIX */
 
 #if defined(THREAD_SUPPORT)
@@ -38,7 +38,7 @@ typedef struct { float x, y, z, w; } vec4;
 
 typedef struct { const uint8_t r, g, b; } cvec3;
 
-typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord);
+typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord, float time);
 
 typedef struct {
     void *handle;
@@ -55,6 +55,7 @@ typedef struct {
     int thread_count;
     Framebuffer fb;
     Shader shader;
+    float time;
 } ThreadContext;
 
 typedef struct {
@@ -125,7 +126,7 @@ static void *worker(void *arg) {
         for (int i = 0; i < ctx.fb.width; i++) {
             const vec2 fragCoord = { i, ctx.fb.height - j };
 
-            const vec4 shaderOut = ctx.shader(iResolution, fragCoord);
+            const vec4 shaderOut = ctx.shader(iResolution, fragCoord, ctx.time);
             const cvec3 color = vec4_to_cvec3(shaderOut);
 
             fb_plot(ctx.fb, i, j, color);
@@ -135,20 +136,22 @@ static void *worker(void *arg) {
     return NULL;
 }
 
-static void render_fallback(Framebuffer fb, Shader shader) {
+static void render_fallback(Framebuffer fb, Shader shader, float time) {
     fprintf(stderr, "[info] the renderer is using only 1 worker.\n");
     ThreadContext ctx = {
         .id = 0,
-        .shader = shader,
         .thread_count = 1,
         .fb = fb,
+        .shader = shader,
+        .time = time,
     };
 
     worker(&ctx);
 }
 
 #if defined(THREAD_SUPPORT)
-static void render_with_workers(Framebuffer fb, Shader shader, int worker_count) {
+
+static void render_with_workers(Framebuffer fb, Shader shader, float time, int worker_count) {
     pthread_t threads[MAX_WORKER_COUNT];
     ThreadContext ctxs[MAX_WORKER_COUNT];
 
@@ -160,9 +163,10 @@ static void render_with_workers(Framebuffer fb, Shader shader, int worker_count)
     for (int i = 0; i < worker_count; i++) {
         ThreadContext *ctx = &ctxs[i];
         ctx->id = i;
-        ctx->shader = shader;
         ctx->thread_count = worker_count;
         ctx->fb = fb;
+        ctx->shader = shader;
+        ctx->time = time;
         assert(pthread_create(&threads[i], NULL, worker, ctx) == 0);
     }
 
@@ -171,15 +175,18 @@ static void render_with_workers(Framebuffer fb, Shader shader, int worker_count)
         assert(pthread_join(threads[i], NULL) == 0);
     }
 }
-#endif
 
-static void render(Framebuffer fb, Shader shader, int worker_count) {
-#if defined(THREAD_SUPPORT)
-    render_with_workers(fb, shader, worker_count);
-#else
-    render_fallback(fb, shader);
-#endif
+static void render(Framebuffer fb, Shader shader, float time, int worker_count) {
+    render_with_workers(fb, shader, time, worker_count);
 }
+
+#else
+
+static void render(Framebuffer fb, Shader shader, float time, int worker_count) {
+    render_fallback(fb, shader, time);
+}
+
+#endif /* THREAD_SUPPORT */
 
 static void write_ppm(const char *filename, int width, int height, const uint8_t *data) {
     if (!filename) {
@@ -253,12 +260,12 @@ int main(int argc, char **argv) {
     fb_fill(fb, MAGENTA);
 
 #if !defined(REALTIME_SUPPORT) && !defined(DEBUG)
-    render(fb, sh.ptr, c.worker_count);
+    render(fb, sh.ptr, 0.0, c.worker_count);
 #else
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
     clock_t raw_start = clock();
-    render(fb, sh.ptr, c.worker_count);
+    render(fb, sh.ptr, 0.0, c.worker_count);
     clock_t raw_end = clock();
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec  - start.tv_sec) +

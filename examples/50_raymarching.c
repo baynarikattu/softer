@@ -210,7 +210,7 @@ vec3 trace(vec3 ro, vec3 rd, int depth) {
     return mix(h.color, col, 0.5);
 }
 
-vec4 shader(vec2 iResolution, vec2 fragCoord) {
+vec4 shader(vec2 iResolution, vec2 fragCoord, float time) {
     const vec2 uv = vec2_divf(vec2_sub(vec2_mulf(fragCoord, 2.0), iResolution), iResolution.y);
     const vec3 ro = {0.0, 0.0, -3.0};
     const vec3 rd = vec3_norm((vec3) {uv.x, uv.y, 1.0});

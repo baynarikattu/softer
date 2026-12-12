@@ -6,7 +6,7 @@
 typedef struct { float x, y; } vec2;
 typedef struct { float x, y, z, w; } vec4;
 
-vec4 shader(vec2 iResolution, vec2 fragCoord) {
+vec4 shader(vec2 iResolution, vec2 fragCoord, float time) {
     float x = (fragCoord.x / iResolution.x) * 2.0 - 1.0;
     float y = (fragCoord.y / iResolution.y) * 2.0 - 1.0;
 

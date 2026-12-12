@@ -8,7 +8,7 @@
 typedef struct { float x, y; } vec2;
 typedef struct { float x, y, z, w; } vec4;
 
-vec4 shader(vec2 iResolution, vec2 fragCoord) {
+vec4 shader(vec2 iResolution, vec2 fragCoord, float time) {
     /*
       `x` is in range
       [0.0, WIDTH]  | / WIDTH

@@ -20,6 +20,6 @@ const vec4 BLACK = {0.0, 0.0, 0.0, 1.0};
 
     the point is unique for each shader instance
 */
-vec4 shader(vec2 iResolution, vec2 fragCoord) {
+vec4 shader(vec2 iResolution, vec2 fragCoord, float time) {
     return BLACK;
 }
