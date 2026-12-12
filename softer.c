@@ -38,12 +38,17 @@ typedef struct { float x, y, z, w; } vec4;
 
 typedef struct { const uint8_t r, g, b; } cvec3;
 
+typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord);
+
+typedef struct {
+    void *handle;
+    Shader ptr;
+} ShaderHandler;
+
 typedef struct {
     int width, height;
     uint8_t *data;
 } Framebuffer;
-
-typedef vec4 (*Shader)(vec2 iResolution, vec2 fragCoord);
 
 typedef struct {
     int id;
@@ -51,11 +56,6 @@ typedef struct {
     Framebuffer fb;
     Shader shader;
 } ThreadContext;
-
-typedef struct {
-    void *handle;
-    Shader ptr;
-} ShaderHandler;
 
 typedef struct {
     int width, height;
@@ -73,6 +73,29 @@ static cvec3 vec4_to_cvec3(vec4 v) {
         .g = clamp(v.y * 255, 0, 255),
         .b = clamp(v.z * 255, 0, 255),
     };
+}
+
+static bool load_shader(const char *filename, ShaderHandler *out) {
+    out->handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
+    if (!out->handle) {
+        fprintf(stderr, "[error] failed to open %s: %s\n", filename, dlerror());
+        return false;
+    }
+
+    /* HACK: use export vtables instead as per
+    https://stackoverflow.com/questions/36384195/how-to-correctly-assign-a-pointer-returned-by-dlsym-into-a-variable-of-function */
+    *(void **)&out->ptr = dlsym(out->handle, "shader");
+    const char *error = dlerror();
+    if (error) {
+        fprintf(stderr, "[error] failed to load symbol `shader` from `%s`: %s\n", filename, error);
+        return false;
+    }
+
+    return true;
+}
+
+static void unload_shader(ShaderHandler sh) {
+    dlclose(sh.handle);
 }
 
 static void fb_plot(Framebuffer fb, int x, int y, cvec3 color) {
@@ -124,10 +147,8 @@ static void render_fallback(Framebuffer fb, Shader shader) {
     worker(&ctx);
 }
 
-static void render(Framebuffer fb, Shader shader, int worker_count) {
-#if !defined(THREAD_SUPPORT)
-    render_fallback(fb, shader);
-#else
+#if defined(THREAD_SUPPORT)
+static void render_with_workers(Framebuffer fb, Shader shader, int worker_count) {
     pthread_t threads[MAX_WORKER_COUNT];
     ThreadContext ctxs[MAX_WORKER_COUNT];
 
@@ -149,6 +170,14 @@ static void render(Framebuffer fb, Shader shader, int worker_count) {
     for (int i = 0; i < worker_count; i++) {
         assert(pthread_join(threads[i], NULL) == 0);
     }
+}
+#endif
+
+static void render(Framebuffer fb, Shader shader, int worker_count) {
+#if defined(THREAD_SUPPORT)
+    render_with_workers(fb, shader, worker_count);
+#else
+    render_fallback(fb, shader);
 #endif
 }
 
@@ -174,29 +203,6 @@ static void write_ppm(const char *filename, int width, int height, const uint8_t
     fclose(f);
 
     fprintf(stderr, "[info] wrote %s\n", filename);
-}
-
-static bool load_shader(const char *filename, ShaderHandler *out) {
-    out->handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
-    if (!out->handle) {
-        fprintf(stderr, "[error] failed to open %s: %s\n", filename, dlerror());
-        return false;
-    }
-
-    /* HACK: use export vtables instead as per
-    https://stackoverflow.com/questions/36384195/how-to-correctly-assign-a-pointer-returned-by-dlsym-into-a-variable-of-function */
-    *(void **)&out->ptr = dlsym(out->handle, "shader");
-    const char *error = dlerror();
-    if (error) {
-        fprintf(stderr, "[error] failed to load symbol `shader` from `%s`: %s\n", filename, error);
-        return false;
-    }
-
-    return true;
-}
-
-static void unload_shader(ShaderHandler sh) {
-    dlclose(sh.handle);
 }
 
 static void usage(const char *progname) {
@@ -257,8 +263,8 @@ int main(int argc, char **argv) {
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec  - start.tv_sec) +
                      (end.tv_nsec - start.tv_nsec) / 1e9;
-    fprintf(stderr, "[debug] it took %.6lf seconds to render the image.\n", elapsed);
-    fprintf(stderr, "[debug] and %lu units of cpu time\n", raw_end - raw_start);
+    fprintf(stderr, "[debug] it took %.6lf seconds to render the image\n", elapsed);
+    fprintf(stderr, "[debug] and %lu cpu time units.\n", raw_end - raw_start);
 #endif
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
