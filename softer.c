@@ -2,7 +2,7 @@
    The full text is available in the LICENSE file. */
 
 #include <assert.h>
-#include <dlfcn.h>
+#include <dlfcn.h> /* if you don't have it you can manually embed a shader into this file */
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
@@ -12,13 +12,15 @@
 #include <string.h>
 #include <time.h>
 
-/* macOS doesn't support C11 threads.
- * Windows doesn't support POSIX threads.
- * while Linux supports both, it's not popular enough to drop support for other OSes.
- *
- * coding is torture :sob:
- */
+#if defined(unix) || defined(__unix__) || defined(__unix) || (defined(__APPLE__) && defined(__MACH__))
+#include <unistd.h>
+#define REALTIME_SUPPORT (_POSIX_VERSION >= 199309L)
+#define THREAD_SUPPORT   (_POSIX_VERSION >= 199506L)
+#endif
+
+#if THREAD_SUPPORT
 #include <pthread.h>
+#endif
 
 #define DEFAULT_WIDTH 800
 #define DEFAULT_HEIGHT 600
@@ -54,11 +56,11 @@ typedef struct {
     const char *filename;
 } Config;
 
-float clamp(float x, float min, float max) {
+static float clamp(float x, float min, float max) {
     return fmaxf(fminf(x, max), min);
 }
 
-cvec3 vec4_to_cvec3(vec4 v) {
+static cvec3 vec4_to_cvec3(vec4 v) {
     return (cvec3) {
         .r = clamp(v.x * 255, 0, 255),
         .g = clamp(v.y * 255, 0, 255),
@@ -66,7 +68,7 @@ cvec3 vec4_to_cvec3(vec4 v) {
     };
 }
 
-void fb_plot(Framebuffer fb, int x, int y, cvec3 color) {
+static void fb_plot(Framebuffer fb, int x, int y, cvec3 color) {
     assert(fb.data);
 
     size_t i = (x + y * fb.width) * 3;
@@ -75,7 +77,7 @@ void fb_plot(Framebuffer fb, int x, int y, cvec3 color) {
     fb.data[i + 2] = color.b;
 }
 
-void fb_fill(Framebuffer fb, cvec3 color) {
+static void fb_fill(Framebuffer fb, cvec3 color) {
     assert(fb.data);
 
     for (int i = 0; i < fb.width * fb.height; i++) {
@@ -85,7 +87,7 @@ void fb_fill(Framebuffer fb, cvec3 color) {
     }
 }
 
-void *worker(void *arg) {
+static void *worker(void *arg) {
     const ThreadContext ctx = *(ThreadContext *)arg;
     const vec2 iResolution = { ctx.fb.width, ctx.fb.height };
 
@@ -103,12 +105,26 @@ void *worker(void *arg) {
     return NULL;
 }
 
-void run_workers(Framebuffer fb, Shader shader) {
+#if !THREAD_SUPPORT
+static void render(Framebuffer fb, Shader shader) {
+    fprintf(stderr, "[info] the renderer is using only 1 thread.\n");
+    ThreadContext ctx = {
+        .id = 0,
+        .shader = shader,
+        .thread_count = 1,
+        .fb = fb,
+    };
+
+    worker(&ctx);
+}
+#else
+static void render(Framebuffer fb, Shader shader) {
     pthread_t threads[THREAD_COUNT];
     ThreadContext ctxs[THREAD_COUNT];
 
     fprintf(stderr, "[info] the renderer is using %d threads.\n", THREAD_COUNT);
 
+    /* run multiple worker threads */
     for (int i = 0; i < THREAD_COUNT; i++) {
         ThreadContext *ctx = &ctxs[i];
         ctx->id = i;
@@ -123,8 +139,9 @@ void run_workers(Framebuffer fb, Shader shader) {
         pthread_join(threads[i], NULL);
     }
 }
+#endif
 
-void write_ppm(const char *filename, int width, int height, uint8_t *data) {
+static void write_ppm(const char *filename, int width, int height, const uint8_t *data) {
     if (!filename) {
         fprintf(stderr, "[error] filename passed to write_ppm() is invalid\n");
         return;
@@ -148,14 +165,16 @@ void write_ppm(const char *filename, int width, int height, uint8_t *data) {
     fprintf(stderr, "[info] wrote %s\n", filename);
 }
 
-bool load_shader(const char *filename, ShaderHandler *out) {
+static bool load_shader(const char *filename, ShaderHandler *out) {
     out->handle = dlopen(filename, RTLD_LAZY | RTLD_LOCAL);
     if (!out->handle) {
         fprintf(stderr, "[error] failed to open %s: %s\n", filename, dlerror());
         return false;
     }
 
-    out->ptr = dlsym(out->handle, "shader");
+    /* HACK: use export vtables instead as per
+    https://stackoverflow.com/questions/36384195/how-to-correctly-assign-a-pointer-returned-by-dlsym-into-a-variable-of-function */
+    *(void **)&out->ptr = dlsym(out->handle, "shader");
     const char *error = dlerror();
     if (error) {
         fprintf(stderr, "[error] failed to load symbol `shader` from `%s`: %s\n", filename, error);
@@ -165,11 +184,11 @@ bool load_shader(const char *filename, ShaderHandler *out) {
     return true;
 }
 
-void unload_shader(ShaderHandler sh) {
+static void unload_shader(ShaderHandler sh) {
     dlclose(sh.handle);
 }
 
-void usage(const char *progname) {
+static void usage(const char *progname) {
     fprintf(stderr, "usage: %s [FILE]\n", progname);
     fprintf(stderr, "       where [FILE] is a dynamic/shared library.\n");
     fprintf(stderr, "       e.g. %s ./shaders/board.so\n", progname);
@@ -211,16 +230,20 @@ int main(int argc, char **argv) {
     if (!load_shader(filename, &sh)) return 1;
     fprintf(stderr, "[info] using %s as a shader.\n", filename);
 
+#if REALTIME_SUPPORT
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
     clock_t raw_start = clock();
-    run_workers(fb, sh.ptr);
+    render(fb, sh.ptr);
     clock_t raw_end = clock();
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = (end.tv_sec  - start.tv_sec) +
                      (end.tv_nsec - start.tv_nsec) / 1e9;
     fprintf(stderr, "[debug] it took %.6lf seconds to render the image.\n", elapsed);
     fprintf(stderr, "[debug] and %lu units of cpu time\n", raw_end - raw_start);
+#else
+    render(fb, sh.ptr);
+#endif
 
     write_ppm(c.filename, fb.width, fb.height, fb.data);
 
@@ -230,7 +253,7 @@ int main(int argc, char **argv) {
 }
 
 /* TODO:
-    - Windows support (pthreads.h and dlfcn.h)
+    - Windows support (runtime dynlibs, threads and precise time)
     - add runtime model loader
     - add video output support
 */
