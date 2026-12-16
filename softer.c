@@ -33,6 +33,8 @@
 #define DEFAULT_OUTPUT_FILENAME "output.ppm"
 #define DEFAULT_WORKER_COUNT 4
 
+#define shift(xs, xs_sz) (assert((xs_sz) > 0), (xs_sz)--, *(xs)++)
+
 typedef struct { float x, y; } vec2;
 typedef struct { float x, y, z, w; } vec4;
 
@@ -60,7 +62,8 @@ typedef struct {
 
 typedef struct {
     int width, height;
-    const char *filename;
+    const char *output_filename;
+    const char *shader_filename;
     int worker_count;
 } Config;
 
@@ -218,35 +221,64 @@ static void usage(const char *progname) {
     fprintf(stderr, "       e.g. %s ./shaders/board.so\n", progname);
 }
 
-/* TODO:
-    - add an optional flag for output filename
-    - add an optional flags to set width and height
-    - add an optional flags to set rendering settings
-      (`MAX_ITER`, `MAX_DIST`, `MIN_DIST`, `EPSILON`, `SAMPLES_PER_RAY`, `MAX_REFLECTION`)
-*/
+/* TODO: add an optional flags to set rendering settings
+      (`MAX_ITER`, `MAX_DIST`, `MIN_DIST`, `EPSILON`, `SAMPLES_PER_RAY`, `MAX_REFLECTION`) */
 int main(int argc, char **argv) {
-    Config c = {
-        .width = DEFAULT_WIDTH,
-        .height = DEFAULT_HEIGHT,
-        .filename = DEFAULT_OUTPUT_FILENAME,
-        .worker_count = DEFAULT_WORKER_COUNT,
-    };
+    const char *progname = shift(argv, argc);
 
-    const char *progname = argv[0];
+    Config c = {0};
+    while (argc > 0) {
+        const char *arg1 = shift(argv, argc);
+        char c1 = arg1[0];
+        if (arg1[0] == '-') {
+            char c2 = arg1[1];
+            if (c2 == 'w') {
+                c.width = atoi(shift(argv, argc));
+                assert(c.width >= 0);
+            } else if (c2 == 'h') {
+                c.height = atoi(shift(argv, argc));
+                assert(c.height >= 0);
+            } else if (c2 == 'o') {
+                c.output_filename = shift(argv, argc);
+            } else if (c2 == 'j') {
+                c.worker_count = atoi(shift(argv, argc));
+                assert(c.worker_count >= 0 && c.worker_count < MAX_WORKER_COUNT);
+            }
+        } else {
+            c.shader_filename = arg1;
+        }
+    }
 
-    ShaderHandler sh;
-    if (argc != 2) {
+    if (!c.shader_filename) {
         usage(progname);
         return 1;
     }
 
-    const char *filename = argv[1];
-    if (!load_shader(filename, &sh)) return 1;
-    fprintf(stderr, "[info] using %s as a shader.\n", filename);
+    ShaderHandler sh;
+    if (!load_shader(c.shader_filename, &sh)) return 1;
+    fprintf(stderr, "[info] using %s as a shader.\n", c.shader_filename);
+
+    if (c.width == 0) {
+        c.width = DEFAULT_WIDTH;
+        fprintf(stderr, "[info] using default width (%d).\n", c.width);
+    }
+
+    if (c.height == 0) {
+        c.height = DEFAULT_HEIGHT;
+        fprintf(stderr, "[info] using default height (%d).\n", c.height);
+    }
+
+    if (!c.output_filename) {
+        c.output_filename = DEFAULT_OUTPUT_FILENAME;
+        fprintf(stderr, "[info] using output filename (%s).\n", c.output_filename);
+    }
 
     int cores_count = sysconf(_SC_NPROCESSORS_ONLN);
     fprintf(stderr, "[info] %d logical cores are available.\n", cores_count);
-    c.worker_count = cores_count;
+    if (c.worker_count == 0) {
+        fprintf(stderr, "[info] using default worker count (%d).\n", cores_count);
+        c.worker_count = cores_count;
+    }
 
     Framebuffer fb = {
         .width = c.width,
@@ -274,7 +306,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "[debug] and %lu cpu time units.\n", raw_end - raw_start);
 #endif
 
-    write_ppm(c.filename, fb.width, fb.height, fb.data);
+    write_ppm(c.output_filename, fb.width, fb.height, fb.data);
 
     unload_shader(sh);
     free(fb.data);
